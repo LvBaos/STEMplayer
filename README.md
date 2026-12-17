@@ -1,26 +1,24 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="STEMplayer"></p>
+<p align="center"><img src="docs/icon.png" width="128" alt="STEMStudio"></p>
 
-# STEMplayer
+# STEMStudio
 
-Trình phát nhạc local cho Android, tách stem bằng AI (ONNX Runtime) ngay trên máy và mix realtime để hát karaoke.
+Trình phát nhạc local cho Android, tách stem bằng AI (ONNX Runtime) ngay trên máy, mix realtime để hát karaoke, và xuất/nhập stem dưới dạng file project `.stemproj`.
 
+- Package release: `com.LvBaos.STEMStudio` · debug: `com.LvBaos.STEMStudio.debug` (cài song song được)
 - Chọn folder nhạc (SAF), quét đệ quy MP3/FLAC/WAV/M4A/OGG/OPUS/AAC
-- Chọn model tách stem (2 / 4 / 6 stem) — cấu hình trong `app/src/main/assets/models.json`
-- Hàng đợi xử lý hàng loạt bằng WorkManager: chỉ khi sạc / sạc + rảnh / bất cứ lúc nào
-- Checkpoint theo chunk (rút sạc rồi cắm lại là chạy tiếp), tự dừng khi máy quá nóng
-- Mixer: slider từng stem, nút Karaoke (tắt vocals)
+- Hàng đợi tách stem hàng loạt (WorkManager): chỉ khi sạc / sạc + rảnh / bất cứ lúc nào, có checkpoint theo chunk
+- **Studio**: các bài đã tách — mở mixer, xuất/nhập `.stemproj`, xuất stem rời WAV, xuất bản mix, nhập stem rời (WAV/FLAC/MP3…), tách lại bằng model khác
+- Model: tải trực tiếp (link Hugging Face dựng sẵn trong `models.json`), dán link tuỳ ý, hoặc nhập file `.onnx` từ máy
 
-## Build
-Push lên GitHub → tab **Actions** → tải artifact `STEMplayer-debug` (APK).
-Tag `v*` (vd `git tag v0.1.0 && git push --tags`) sẽ tạo GitHub Release. Muốn ký release: thêm secrets
-`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+## File `.stemproj`
+Là file zip: `project.json` (tên bài, model, thứ tự stem, gain các slider) + `<stem>.wav`. Đổi đuôi thành `.zip` để mở xem được.
 
-## Model ONNX
-Repo **không kèm model**. Vào Cài đặt → "Nhập .onnx" chọn file từ máy, hoặc điền `url` vào `models.json` rồi bấm "Tải".
+## Model
+Mặc định dùng các bản ONNX của [StemSplitio](https://huggingface.co/StemSplitio) (MIT): input `mix [1,2,343980]`, output `stems [1,S,2,343980]`. Thứ tự stem trong `models.json` phải khớp output của model. Model nhận thêm input spectrogram (nhiều repo khác) **không** dùng được với code hiện tại.
 
-Code giả định model có **1 input waveform** `[1, 2, N]` (float, 44.1kHz) và **output** `[1, S, 2, N]`.
-Model htdemucs xuất ONNX nhận thêm input spectrogram sẽ cần chỉnh `OnnxSeparator.run()` (`Audio.kt`).
-Thứ tự stem trong `models.json` phải khớp thứ tự output của model.
+## Build & ký
+Push → tab **Actions** → artifact `STEMStudio-debug`. Push tag `v*` → job `release` build APK ký bằng key của cậu và tạo GitHub Release.
+Secrets cần có: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Không có keystore thì release ký bằng debug key (vẫn cài được nhưng không dùng để phát hành).
 
 ## Việc tiếp theo
-Pitch/tempo (SoundTouch NDK), lyrics LRC/Whisper, overlap giữa các chunk để bớt vết nối, MediaSession + thông báo phát nhạc.
+Overlap giữa các chunk (bỏ vết nối), pitch/tempo, lyrics LRC/Whisper, MediaSession + thông báo phát nhạc.

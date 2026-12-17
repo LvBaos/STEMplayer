@@ -12,10 +12,10 @@ import java.net.URL
 
 data class StemModel(
     val id: String, val name: String, val note: String,
-    val stems: List<String>, val sizeMb: Int, val url: String,
+    val stems: List<String>, val sizeMb: Int, val url: String, val pageUrl: String,
 )
 
-/** Danh sách model đọc từ assets/models.json — sửa file này để thêm model / điền link tải. */
+/** Danh sách model đọc từ assets/models.json. */
 object ModelRegistry {
     private var cache: List<StemModel>? = null
 
@@ -30,7 +30,8 @@ object ModelRegistry {
             val s = o.getJSONArray("stems")
             StemModel(
                 o.getString("id"), o.getString("name"), o.optString("note"),
-                List(s.length()) { j -> s.getString(j) }, o.optInt("sizeMb"), o.optString("url"),
+                List(s.length()) { j -> s.getString(j) }, o.optInt("sizeMb"),
+                o.optString("url"), o.optString("pageUrl"),
             )
         }
     }
@@ -41,11 +42,16 @@ object ModelManager {
     fun installed(ctx: Context, m: StemModel) = file(ctx, m).let { it.exists() && it.length() > 0 }
     fun delete(ctx: Context, m: StemModel) { file(ctx, m).delete() }
 
-    suspend fun download(ctx: Context, m: StemModel, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    /** Tải [url] (mặc định link trong models.json) vào chỗ của model [m]. */
+    suspend fun download(
+        ctx: Context, m: StemModel, url: String = m.url, onProgress: (Float) -> Unit,
+    ) = withContext(Dispatchers.IO) {
         val f = file(ctx, m); f.parentFile!!.mkdirs()
         val tmp = File(f.path + ".part")
-        val c = URL(m.url).openConnection() as HttpURLConnection
+        val c = URL(url.trim()).openConnection() as HttpURLConnection
         c.connectTimeout = 15000; c.readTimeout = 30000; c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "STEMStudio")
+        if (c.responseCode !in 200..299) error("Máy chủ trả lỗi HTTP ${c.responseCode}")
         val total = c.contentLengthLong
         c.inputStream.use { ins ->
             FileOutputStream(tmp).use { out ->
@@ -57,6 +63,7 @@ object ModelManager {
                 }
             }
         }
+        if (tmp.length() < 1_000_000) { tmp.delete(); error("File tải về quá nhỏ — link có thể không phải file .onnx") }
         f.delete(); tmp.renameTo(f)
     }
 

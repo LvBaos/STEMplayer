@@ -1,5 +1,14 @@
 [
-  {"id":"mdx_lite","name":"MDX-Net lite · 2 stem (nhanh)","note":"Karaoke nhanh: vocals / accompaniment","stems":["vocals","accompaniment"],"sizeMb":50,"url":""},
-  {"id":"htdemucs","name":"htdemucs · 4 stem (chất lượng)","note":"drums / bass / other / vocals","stems":["drums","bass","other","vocals"],"sizeMb":160,"url":""},
-  {"id":"htdemucs_6s","name":"htdemucs 6s · 6 stem","note":"thêm guitar + piano","stems":["drums","bass","other","vocals","guitar","piano"],"sizeMb":300,"url":""}
+  {"id":"htdemucs","name":"htdemucs · 4 stem","note":"drums / bass / other / vocals. Bản đầy đủ ~316MB.","stems":["drums","bass","other","vocals"],"sizeMb":316,
+   "url":"https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs.onnx",
+   "pageUrl":"https://huggingface.co/StemSplitio/htdemucs-onnx"},
+  {"id":"htdemucs_fp16","name":"htdemucs fp16 · 4 stem (file nhẹ)","note":"Cùng chất lượng, file ~166MB. RAM lúc chạy vẫn ~1GB.","stems":["drums","bass","other","vocals"],"sizeMb":166,
+   "url":"https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs_fp16weights.onnx",
+   "pageUrl":"https://huggingface.co/StemSplitio/htdemucs-onnx"},
+  {"id":"htdemucs_6s","name":"htdemucs 6s · 6 stem","note":"Thêm guitar + piano. ~258MB.","stems":["drums","bass","other","vocals","guitar","piano"],"sizeMb":258,
+   "url":"https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s.onnx",
+   "pageUrl":"https://huggingface.co/StemSplitio/htdemucs-6s-onnx"},
+  {"id":"htdemucs_6s_fp16","name":"htdemucs 6s fp16 · 6 stem (file nhẹ)","note":"~136MB. RAM lúc chạy vẫn ~1GB.","stems":["drums","bass","other","vocals","guitar","piano"],"sizeMb":136,
+   "url":"https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx",
+   "pageUrl":"https://huggingface.co/StemSplitio/htdemucs-6s-onnx"}
 ]

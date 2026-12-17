@@ -28,7 +28,7 @@ object StemStore {
 }
 
 object Wav {
-    private fun header(dataBytes: Long): ByteArray {
+    fun header(dataBytes: Long): ByteArray {
         val b = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         b.put("RIFF".toByteArray()); b.putInt((36 + dataBytes).toInt())
         b.put("WAVE".toByteArray()); b.put("fmt ".toByteArray()); b.putInt(16)
@@ -48,6 +48,12 @@ object Wav {
                     val n = ins.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
                     if (n < 0) break
                     out.write(buf, 0, n); left -= n
+                }
+                // raw ngắn hơn `frames` (stem rời có độ dài khác nhau) -> chèn im lặng
+                java.util.Arrays.fill(buf, 0)
+                while (left > 0) {
+                    val z = minOf(buf.size.toLong(), left).toInt()
+                    out.write(buf, 0, z); left -= z
                 }
             }
         }

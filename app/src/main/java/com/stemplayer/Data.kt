@@ -6,6 +6,9 @@ import android.provider.DocumentsContract
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+/** folderUri của bài được nhập từ .stemproj / stem rời (không có file nhạc gốc). */
+const val IMPORTED = "__imported__"
+
 @Entity(tableName = "folders")
 data class FolderEntity(@PrimaryKey val uri: String, val name: String)
 
@@ -21,6 +24,9 @@ data class TrackEntity(
     val lastChunk: Int = 0,
     val totalChunks: Int = 0,
     val error: String? = null,
+    val stemList: String? = null,   // "drums,bass,other,vocals"
+    val stemDir: String? = null,    // thư mục chứa <stem>.wav
+    val gainList: String? = null,   // "1.0,1.0,0.0,1.0"
 )
 
 @Dao
@@ -49,10 +55,16 @@ interface AppDao {
     )
     suspend fun enqueue(uris: List<String>, modelId: String)
 
+    @Query("SELECT * FROM tracks WHERE status = 'DONE' AND stemDir IS NOT NULL ORDER BY title COLLATE NOCASE")
+    fun done(): Flow<List<TrackEntity>>
+    @Query("DELETE FROM tracks WHERE uri = :uri") suspend fun deleteTrack(uri: String)
+    @Query("UPDATE tracks SET status='NONE', modelId=NULL, lastChunk=0, totalChunks=0, stemList=NULL, stemDir=NULL, gainList=NULL WHERE uri = :uri")
+    suspend fun forgetStems(uri: String)
+
     @Update suspend fun update(t: TrackEntity)
     @Query("UPDATE tracks SET status = 'QUEUED' WHERE status = 'PROCESSING'") suspend fun requeueInterrupted()
     @Query("UPDATE tracks SET status = 'NONE' WHERE status IN ('QUEUED','PROCESSING')") suspend fun clearQueue()
-    @Query("UPDATE tracks SET status='NONE', modelId=NULL, lastChunk=0, totalChunks=0, error=NULL WHERE status IN ('DONE','FAILED')")
+    @Query("UPDATE tracks SET status='NONE', modelId=NULL, lastChunk=0, totalChunks=0, error=NULL, stemList=NULL, stemDir=NULL, gainList=NULL WHERE status IN ('DONE','FAILED') AND folderUri != '__imported__'")
     suspend fun resetFinished()
 }
 
@@ -64,7 +76,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "stemplayer.db")
-                .build().also { inst = it }
+                .fallbackToDestructiveMigration().build().also { inst = it }
         }
     }
 }

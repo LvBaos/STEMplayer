@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,7 +23,7 @@ fun App(vm: MainVM) {
     var tab by remember { mutableIntStateOf(0) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
-    val tabs = listOf("🎵" to "Thư viện", "⏳" to "Hàng đợi", "🎚" to "Mixer", "⚙" to "Cài đặt")
+    val tabs = listOf("🎵" to "Thư viện", "🎛" to "Studio", "⏳" to "Hàng đợi", "🎚" to "Mixer", "⚙" to "Cài đặt")
 
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
@@ -39,9 +40,10 @@ fun App(vm: MainVM) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> Library(vm) { tab = 2 }
-                1 -> QueueScreen(vm)
-                2 -> Mixer(vm)
+                0 -> Library(vm) { tab = 3 }
+                1 -> Studio(vm) { tab = 3 }
+                2 -> QueueScreen(vm)
+                3 -> Mixer(vm)
                 else -> SettingsScreen(vm)
             }
         }
@@ -59,7 +61,8 @@ private fun statusText(t: TrackEntity) = when (t.status) {
 @Composable
 fun Library(vm: MainVM, openMixer: () -> Unit) {
     val folders by vm.folders.collectAsStateWithLifecycle()
-    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val allTracks by vm.tracks.collectAsStateWithLifecycle()
+    val tracks = allTracks.filter { it.folderUri != IMPORTED }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.addFolder(uri)
     }
@@ -178,6 +181,14 @@ private fun Choice(selected: Boolean, label: String, onClick: () -> Unit) {
 @Composable
 fun SettingsScreen(vm: MainVM) {
     val ctx = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var customUrl by remember { mutableStateOf("") }
+    val exportAllPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u ->
+        if (u != null) vm.exportAll(u)
+    }
+    val importAllPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { us ->
+        if (us.isNotEmpty()) vm.importProjects(us)
+    }
     var importFor by remember { mutableStateOf<StemModel?>(null) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val m = importFor
@@ -203,14 +214,32 @@ fun SettingsScreen(vm: MainVM) {
                     when {
                         prog != null -> LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth())
                         installed -> TextButton(onClick = { vm.deleteModel(m) }) { Text("Xoá model") }
-                        else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { vm.download(m) }, enabled = m.url.isNotBlank()) { Text("Tải") }
-                            OutlinedButton(onClick = { importFor = m; importer.launch(arrayOf("*/*")) }) { Text("Nhập .onnx") }
+                        else -> Column {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { vm.download(m) }, enabled = m.url.isNotBlank()) { Text("Tải về") }
+                                OutlinedButton(onClick = { importFor = m; importer.launch(arrayOf("*/*")) }) { Text("Nhập .onnx") }
+                            }
+                            if (m.pageUrl.isNotBlank()) {
+                                TextButton(onClick = { uriHandler.openUri(m.pageUrl) }) { Text("Mở trang model ↗") }
+                            }
                         }
                     }
                 }
             }
         }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Tải model từ link khác", style = MaterialTheme.typography.titleMedium)
+        Text("Dán link trực tiếp tới file .onnx; file sẽ được lưu vào model đang chọn ở trên. " +
+            "Số stem của model phải khớp với file.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value = customUrl, onValueChange = { customUrl = it },
+            label = { Text("https://…/model.onnx") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = { vm.models.firstOrNull { it.id == vm.modelId }?.let { vm.download(it, customUrl) } },
+            enabled = customUrl.isNotBlank() && vm.progress.isEmpty(),
+        ) { Text("Tải về model đang chọn") }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Khi nào xử lý hàng đợi", style = MaterialTheme.typography.titleMedium)
@@ -225,6 +254,17 @@ fun SettingsScreen(vm: MainVM) {
         Choice(vm.provider == "NNAPI", "NNAPI (GPU/NPU, tuỳ máy)") { vm.chooseProvider("NNAPI") }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        OutlinedButton(onClick = { vm.clearCache() }) { Text("Xoá toàn bộ cache stem") }
+        OutlinedButton(onClick = { vm.clearCache() }) { Text("Xoá cache stem (giữ bài đã nhập)") }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Chuyển dữ liệu giữa các bản (debug ↔ release)", style = MaterialTheme.typography.titleMedium)
+        Text("Android không cho app này đọc dữ liệu của bản khác. Ở bản cũ: xuất tất cả bài đã tách ra một folder. " +
+            "Ở bản mới: nhập các file .stemproj đó. Model ONNX không nằm trong project, hãy tải hoặc nhập lại.",
+            style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { exportAllPicker.launch(null) }) { Text("📤 Xuất tất cả") }
+            OutlinedButton(onClick = { importAllPicker.launch(arrayOf("*/*")) }) { Text("📥 Nhập nhiều project") }
+        }
+        if (vm.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     }
 }

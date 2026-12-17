@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.STEMplayer" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.STEMStudio" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0F0D24</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

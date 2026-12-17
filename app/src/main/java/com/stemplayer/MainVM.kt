@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+class PendingStems(val files: List<Pair<Uri, String>>, val title: String)
+
 class MainVM(app: Application) : AndroidViewModel(app) {
     private val ctx: Application get() = getApplication()
     private val dao = AppDb.get(app).dao()
@@ -25,6 +27,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     val folders = dao.folders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val tracks = dao.tracks().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val queue = dao.queue().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val done = dao.done().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val selected = mutableStateListOf<String>()
     var modelId by mutableStateOf(prefs.modelId)
@@ -33,7 +36,9 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     val progress = mutableStateMapOf<String, Float>()
     var installedTick by mutableIntStateOf(0)
     var scanning by mutableStateOf(false)
+    var busy by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
+    var pendingStems by mutableStateOf<PendingStems?>(null)
 
     // Player
     val player = StemPlayer()
@@ -51,6 +56,13 @@ class MainVM(app: Application) : AndroidViewModel(app) {
                 if (current != null) { posMs = player.framePos * 1000 / StemPlayer.SR; playing = player.isPlaying }
             }
         }
+    }
+
+    private fun io(okMsg: String, block: () -> Unit) = viewModelScope.launch {
+        busy = true
+        try { withContext(Dispatchers.IO) { block() }; message = okMsg }
+        catch (e: Exception) { message = "Lỗi: ${e.message}" }
+        finally { busy = false }
     }
 
     // ---- Thư viện ----
@@ -83,7 +95,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun toggle(uri: String) { if (!selected.remove(uri)) selected.add(uri) }
     fun clearSel() = selected.clear()
     fun selectFolder(folderUri: String?) {
-        tracks.value.filter { folderUri == null || it.folderUri == folderUri }
+        tracks.value.filter { it.folderUri != IMPORTED && (folderUri == null || it.folderUri == folderUri) }
             .forEach { if (it.uri !in selected) selected.add(it.uri) }
     }
 
@@ -113,11 +125,14 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     }
     fun chooseProvider(p: String) { provider = p; prefs.provider = p }
 
-    fun download(m: StemModel) {
-        if (m.url.isBlank()) { message = "Chưa có URL cho model này trong assets/models.json — dùng \"Nhập .onnx\"."; return }
+    fun download(m: StemModel, url: String = m.url) {
+        if (url.isBlank()) {
+            message = "Model này chưa có link tải. Mở trang model, tải file .onnx rồi bấm \"Nhập .onnx\", hoặc dán link vào ô bên dưới."
+            return
+        }
         viewModelScope.launch {
             progress[m.id] = 0f
-            try { ModelManager.download(ctx, m) { progress[m.id] = it }; message = "Đã tải ${m.name}" }
+            try { ModelManager.download(ctx, m, url) { progress[m.id] = it }; message = "Đã tải ${m.name}" }
             catch (e: Exception) { message = "Tải lỗi: ${e.message}" }
             finally { progress.remove(m.id); installedTick++ }
         }
@@ -131,23 +146,114 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     fun deleteModel(m: StemModel) { ModelManager.delete(ctx, m); installedTick++ }
 
+    /** Xoá cache của bài tách từ file nhạc; GIỮ lại bài nhập từ project / stem rời. */
     fun clearCache() = viewModelScope.launch {
-        pauseQueue(); stop()
-        withContext(Dispatchers.IO) { StemStore.root(ctx).deleteRecursively() }
+        pauseQueue()
+        if (current?.folderUri != IMPORTED) stop()
+        withContext(Dispatchers.IO) {
+            StemStore.root(ctx).listFiles()?.filter { !it.name.startsWith("imp_") }?.forEach { it.deleteRecursively() }
+        }
         dao.clearQueue(); dao.resetFinished()
-        message = "Đã xoá cache stem"
+        message = "Đã xoá cache stem (bài nhập được giữ lại)"
+    }
+
+    // ---- Studio: xuất / nhập ----
+    private fun gainsFor(t: TrackEntity): List<Float>? =
+        if (current?.uri == t.uri) gains.toList()
+        else t.gainList?.split(",")?.mapNotNull { it.toFloatOrNull() }
+
+    fun exportProject(t: TrackEntity, uri: Uri) = io("Đã xuất project \"${t.title}\"") {
+        ctx.contentResolver.openOutputStream(uri)!!.use { Project.exportProject(t, gainsFor(t), it) }
+    }
+
+    fun exportStems(t: TrackEntity, tree: Uri) = io("Đã xuất stem rời") { Project.exportStems(ctx, t, tree) }
+
+    fun exportMix(t: TrackEntity, uri: Uri) = io("Đã xuất bản mix") {
+        ctx.contentResolver.openOutputStream(uri)!!.use { Project.exportMix(t, gainsFor(t), it) }
+    }
+
+    fun exportAll(tree: Uri) = io("Đã xuất tất cả project") {
+        val root = DocumentFile.fromTreeUri(ctx, tree) ?: error("Không mở được folder")
+        for (t in done.value) {
+            val f = root.createFile("application/octet-stream", "${Project.safeName(t.title)}.${Project.EXT}") ?: continue
+            ctx.contentResolver.openOutputStream(f.uri)!!.use { Project.exportProject(t, gainsFor(t), it) }
+        }
+    }
+
+    fun importProjects(uris: List<Uri>) = viewModelScope.launch {
+        busy = true
+        var ok = 0; var firstErr: String? = null; var errs = 0
+        for (u in uris) {
+            try {
+                val t = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(u)!!.use { Project.importProject(ctx, it) } }
+                dao.insertTracks(listOf(t)); ok++
+            } catch (e: Exception) { errs++; if (firstErr == null) firstErr = e.message }
+        }
+        busy = false
+        message = "Đã nhập $ok project" + if (errs > 0) " · $errs lỗi: $firstErr" else ""
+    }
+
+    fun pickStems(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val used = mutableSetOf<String>()
+        val named = uris.map { u ->
+            val fn = DocumentFile.fromSingleUri(ctx, u)?.name ?: "stem"
+            val base = Project.guessStem(fn)
+            var n = base; var k = 2
+            while (!used.add(n)) { n = "${base}_$k"; k++ }
+            u to n
+        }
+        val names = uris.map { (DocumentFile.fromSingleUri(ctx, it)?.name ?: "stem").substringBeforeLast('.') }
+        var p = names.first()
+        for (b in names.drop(1)) p = p.commonPrefixWith(b)
+        p = p.trim(' ', '-', '_', '(', '[', '.')
+        pendingStems = PendingStems(named, if (p.length >= 2) p else "Imported")
+    }
+
+    fun confirmStems(title: String) {
+        val p = pendingStems ?: return
+        pendingStems = null
+        viewModelScope.launch {
+            busy = true
+            try {
+                val t = withContext(Dispatchers.IO) { Project.importStems(ctx, p.files, title.ifBlank { "Imported" }) }
+                dao.insertTracks(listOf(t))
+                message = "Đã nhập ${p.files.size} stem"
+            } catch (e: Exception) { message = "Lỗi nhập stem: ${e.message}" }
+            finally { busy = false }
+        }
+    }
+
+    fun deleteStems(t: TrackEntity) = viewModelScope.launch {
+        if (current?.uri == t.uri) stop()
+        withContext(Dispatchers.IO) { t.stemDir?.let { File(it).deleteRecursively() } }
+        if (t.folderUri == IMPORTED) dao.deleteTrack(t.uri) else dao.forgetStems(t.uri)
+        message = "Đã xoá stem của \"${t.title}\""
+    }
+
+    fun reprocess(t: TrackEntity) = viewModelScope.launch {
+        if (t.folderUri == IMPORTED) { message = "Bài nhập không có file nhạc gốc nên không tách lại được"; return@launch }
+        val m = models.firstOrNull { it.id == modelId } ?: return@launch
+        if (t.modelId == m.id) { message = "Bài này đã tách bằng ${m.name}. Chọn model khác ở Cài đặt rồi thử lại."; return@launch }
+        if (!ModelManager.installed(ctx, m)) { message = "Model ${m.name} chưa được cài"; return@launch }
+        dao.enqueue(listOf(t.uri), m.id)
+        Scheduler.schedule(ctx, false)
+        message = "Đã đưa vào hàng đợi với ${m.name}"
     }
 
     // ---- Player ----
     fun play(t: TrackEntity) {
-        val m = models.firstOrNull { it.id == t.modelId }
-        if (m == null || t.status != "DONE") { message = "Bài này chưa được tách stem"; return }
-        val dir = File(StemStore.trackDir(ctx, t.uri), m.id)
-        if (!StemStore.hasStems(dir, m.stems)) { message = "Thiếu file stem — hãy xử lý lại"; return }
+        val dir = t.stemDir?.let { File(it) }
+        val stems = t.stemList?.split(",")?.filter { it.isNotBlank() }
+        if (t.status != "DONE" || dir == null || stems.isNullOrEmpty() || !StemStore.hasStems(dir, stems)) {
+            message = "Bài này chưa có stem"; return
+        }
         try {
-            player.load(dir, m.stems)
-            current = t; stemNames = m.stems
-            gains.clear(); gains.addAll(List(m.stems.size) { 1f })
+            player.load(dir, stems)
+            current = t; stemNames = stems
+            gains.clear(); gains.addAll(List(stems.size) { 1f })
+            val g = t.gainList?.split(",")?.mapNotNull { it.toFloatOrNull() }
+            if (g != null && g.size == stems.size) g.forEachIndexed { i, v -> gains[i] = v; player.gains[i] = v }
             durMs = player.totalFrames * 1000 / StemPlayer.SR; posMs = 0
             player.play(); playing = true
         } catch (e: Exception) { message = "Lỗi phát: ${e.message}" }

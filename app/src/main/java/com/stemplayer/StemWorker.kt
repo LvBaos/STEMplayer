@@ -39,7 +39,7 @@ class StemWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     override suspend fun doWork(): Result {
         dao.requeueInterrupted()
-        foreground("STEMplayer", "Đang chuẩn bị…", 0)
+        foreground("STEMStudio", "Đang chuẩn bị…", 0)
         while (true) {
             if (isStopped) return Result.retry()
             val t = dao.nextQueued() ?: return Result.success()
@@ -110,7 +110,7 @@ class StemWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 model.stems.forEach { Wav.fromRaw(File(dir, "$it.pcm"), File(dir, "$it.wav"), totalFrames) }
             }
             dec.delete()
-            dao.update(t.copy(status = "DONE", error = null))
+            dao.update(t.copy(status = "DONE", error = null, stemList = model.stems.joinToString(","), stemDir = dir.path))
             return Outcome.DONE
         } catch (e: CancellationException) {
             throw e

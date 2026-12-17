@@ -12,12 +12,13 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.stemplayer"
+        applicationId = "com.LvBaos.STEMStudio"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+        manifestPlaceholders["appLabel"] = "STEMStudio"
     }
 
     signingConfigs {
@@ -32,6 +33,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "STEMStudio Dev"
+        }
         release {
             isMinifyEnabled = false
             // Không có keystore thì ký bằng debug key để APK vẫn cài được
