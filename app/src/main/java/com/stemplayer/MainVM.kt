@@ -111,7 +111,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         chargeMode = mode; prefs.chargeMode = mode
         viewModelScope.launch { if (queue.value.isNotEmpty()) Scheduler.schedule(ctx, true) }
     }
-    fun setProvider(p: String) { provider = p; prefs.provider = p }
+    fun chooseProvider(p: String) { provider = p; prefs.provider = p }
 
     fun download(m: StemModel) {
         if (m.url.isBlank()) { message = "Chưa có URL cho model này trong assets/models.json — dùng \"Nhập .onnx\"."; return }

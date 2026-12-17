@@ -220,9 +220,9 @@ fun SettingsScreen(vm: MainVM) {
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Bộ tăng tốc (ONNX)", style = MaterialTheme.typography.titleMedium)
-        Choice(vm.provider == "CPU", "CPU (ổn định nhất)") { vm.setProvider("CPU") }
-        Choice(vm.provider == "XNNPACK", "XNNPACK (CPU tối ưu)") { vm.setProvider("XNNPACK") }
-        Choice(vm.provider == "NNAPI", "NNAPI (GPU/NPU, tuỳ máy)") { vm.setProvider("NNAPI") }
+        Choice(vm.provider == "CPU", "CPU (ổn định nhất)") { vm.chooseProvider("CPU") }
+        Choice(vm.provider == "XNNPACK", "XNNPACK (CPU tối ưu)") { vm.chooseProvider("XNNPACK") }
+        Choice(vm.provider == "NNAPI", "NNAPI (GPU/NPU, tuỳ máy)") { vm.chooseProvider("NNAPI") }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         OutlinedButton(onClick = { vm.clearCache() }) { Text("Xoá toàn bộ cache stem") }
