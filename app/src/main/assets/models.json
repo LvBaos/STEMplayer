@@ -1,0 +1,5 @@
+[
+  {"id":"mdx_lite","name":"MDX-Net lite · 2 stem (nhanh)","note":"Karaoke nhanh: vocals / accompaniment","stems":["vocals","accompaniment"],"sizeMb":50,"url":""},
+  {"id":"htdemucs","name":"htdemucs · 4 stem (chất lượng)","note":"drums / bass / other / vocals","stems":["drums","bass","other","vocals"],"sizeMb":160,"url":""},
+  {"id":"htdemucs_6s","name":"htdemucs 6s · 6 stem","note":"thêm guitar + piano","stems":["drums","bass","other","vocals","guitar","piano"],"sizeMb":300,"url":""}
+]

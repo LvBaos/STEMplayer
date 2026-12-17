@@ -1,0 +1,230 @@
+package com.stemplayer
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+fun App(vm: MainVM) {
+    var tab by remember { mutableIntStateOf(0) }
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
+    val tabs = listOf("🎵" to "Thư viện", "⏳" to "Hàng đợi", "🎚" to "Mixer", "⚙" to "Cài đặt")
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = {
+            NavigationBar {
+                tabs.forEachIndexed { i, (icon, label) ->
+                    NavigationBarItem(
+                        selected = tab == i, onClick = { tab = i },
+                        icon = { Text(icon) }, label = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (tab) {
+                0 -> Library(vm) { tab = 2 }
+                1 -> QueueScreen(vm)
+                2 -> Mixer(vm)
+                else -> SettingsScreen(vm)
+            }
+        }
+    }
+}
+
+private fun statusText(t: TrackEntity) = when (t.status) {
+    "QUEUED" -> "Đang chờ"
+    "PROCESSING" -> "Đang tách ${t.lastChunk}/${t.totalChunks}"
+    "DONE" -> "✓ Đã tách (${t.modelId})"
+    "FAILED" -> "Lỗi: ${t.error}"
+    else -> "Chưa tách"
+}
+
+@Composable
+fun Library(vm: MainVM, openMixer: () -> Unit) {
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.addFolder(uri)
+    }
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f)) {
+            item {
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { picker.launch(null) }) { Text("＋ Thêm folder") }
+                    OutlinedButton(onClick = { vm.selectFolder(null) }) { Text("Chọn tất cả") }
+                    if (vm.scanning) CircularProgressIndicator(Modifier.size(24.dp))
+                }
+            }
+            items(folders, key = { it.uri }) { f ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("📁 ${f.name}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { vm.selectFolder(f.uri) }) { Text("Chọn") }
+                    TextButton(onClick = { vm.rescan(f) }) { Text("↻") }
+                    TextButton(onClick = { vm.removeFolder(f) }) { Text("✕") }
+                }
+            }
+            item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
+            if (tracks.isEmpty()) item { Text("Chưa có bài nào. Thêm folder nhạc để bắt đầu.", Modifier.padding(16.dp)) }
+            items(tracks, key = { it.uri }) { t ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { if (t.status == "DONE") { vm.play(t); openMixer() } else vm.toggle(t.uri) }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = t.uri in vm.selected, onCheckedChange = { vm.toggle(t.uri) })
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(statusText(t), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary)
+                    }
+                    if (t.status == "DONE") TextButton(onClick = { vm.play(t); openMixer() }) { Text("▶") }
+                }
+            }
+        }
+        if (vm.selected.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.queueSelected() }, modifier = Modifier.weight(1f)) {
+                    Text("Xử lý ${vm.selected.size} bài")
+                }
+                TextButton(onClick = { vm.clearSel() }) { Text("Bỏ chọn") }
+            }
+        }
+    }
+}
+
+@Composable
+fun QueueScreen(vm: MainVM) {
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.resumeQueue() }) { Text("▶ Chạy") }
+            OutlinedButton(onClick = { vm.pauseQueue() }) { Text("⏸ Dừng") }
+            TextButton(onClick = { vm.cancelQueue() }) { Text("Huỷ hết") }
+        }
+        val mode = when (vm.chargeMode) {
+            "CHARGING" -> "chỉ khi đang sạc"; "CHARGING_IDLE" -> "khi sạc + máy rảnh"; else -> "bất cứ lúc nào"
+        }
+        Text("Điều kiện chạy: $mode", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+        if (queue.isEmpty()) Text("Hàng đợi trống.")
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(queue, key = { it.uri }) { t ->
+                Column {
+                    Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val p = if (t.totalChunks > 0) t.lastChunk.toFloat() / t.totalChunks else 0f
+                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                    Text(statusText(t), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+private fun fmt(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+
+@Composable
+fun Mixer(vm: MainVM) {
+    val t = vm.current
+    if (t == null) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Chọn một bài đã tách stem trong Thư viện") }; return }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(t.title, style = MaterialTheme.typography.titleLarge, maxLines = 2)
+        Slider(
+            value = drag ?: vm.posMs.toFloat(),
+            onValueChange = { drag = it },
+            onValueChangeFinished = { drag?.let { vm.seek(it.toLong()) }; drag = null },
+            valueRange = 0f..maxOf(vm.durMs, 1L).toFloat(),
+        )
+        Text("${fmt((drag ?: vm.posMs.toFloat()).toLong())} / ${fmt(vm.durMs)}", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.togglePlay() }) { Text(if (vm.playing) "⏸ Tạm dừng" else "▶ Phát") }
+            OutlinedButton(onClick = { vm.karaoke() }) { Text("🎤 Karaoke") }
+            TextButton(onClick = { vm.resetGains() }) { Text("Reset") }
+        }
+        HorizontalDivider()
+        vm.stemNames.forEachIndexed { i, name ->
+            Text(name.replaceFirstChar { it.uppercase() })
+            Slider(value = vm.gains.getOrElse(i) { 1f }, onValueChange = { vm.setGain(i, it) }, valueRange = 0f..1.5f)
+        }
+    }
+}
+
+@Composable
+private fun Choice(selected: Boolean, label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = onClick); Text(label)
+    }
+}
+
+@Composable
+fun SettingsScreen(vm: MainVM) {
+    val ctx = LocalContext.current
+    var importFor by remember { mutableStateOf<StemModel?>(null) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val m = importFor
+        if (uri != null && m != null) vm.importModel(m, uri)
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Model tách stem", style = MaterialTheme.typography.titleMedium)
+        vm.models.forEach { m ->
+            val installed = remember(vm.installedTick) { ModelManager.installed(ctx, m) }
+            val prog = vm.progress[m.id]
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = vm.modelId == m.id, onClick = { vm.chooseModel(m.id) })
+                        Column {
+                            Text(m.name, style = MaterialTheme.typography.titleSmall)
+                            Text("${m.stems.size} stem · ~${m.sizeMb}MB · " + if (installed) "✓ đã cài" else "chưa cài",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (m.note.isNotBlank()) Text(m.note, style = MaterialTheme.typography.bodySmall)
+                    when {
+                        prog != null -> LinearProgressIndicator(progress = { prog }, modifier = Modifier.fillMaxWidth())
+                        installed -> TextButton(onClick = { vm.deleteModel(m) }) { Text("Xoá model") }
+                        else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { vm.download(m) }, enabled = m.url.isNotBlank()) { Text("Tải") }
+                            OutlinedButton(onClick = { importFor = m; importer.launch(arrayOf("*/*")) }) { Text("Nhập .onnx") }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Khi nào xử lý hàng đợi", style = MaterialTheme.typography.titleMedium)
+        Choice(vm.chargeMode == "CHARGING", "Chỉ khi đang sạc") { vm.setCharge("CHARGING") }
+        Choice(vm.chargeMode == "CHARGING_IDLE", "Sạc + máy rảnh (ban đêm)") { vm.setCharge("CHARGING_IDLE") }
+        Choice(vm.chargeMode == "ANY", "Bất cứ lúc nào") { vm.setCharge("ANY") }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Bộ tăng tốc (ONNX)", style = MaterialTheme.typography.titleMedium)
+        Choice(vm.provider == "CPU", "CPU (ổn định nhất)") { vm.setProvider("CPU") }
+        Choice(vm.provider == "XNNPACK", "XNNPACK (CPU tối ưu)") { vm.setProvider("XNNPACK") }
+        Choice(vm.provider == "NNAPI", "NNAPI (GPU/NPU, tuỳ máy)") { vm.setProvider("NNAPI") }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        OutlinedButton(onClick = { vm.clearCache() }) { Text("Xoá toàn bộ cache stem") }
+    }
+}
