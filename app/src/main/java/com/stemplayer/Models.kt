@@ -91,4 +91,16 @@ class Prefs(ctx: Context) {
     var provider: String
         get() = s("provider", "CPU")
         set(v) { put("provider", v) }
+
+    var autoUpdate: Boolean
+        get() = sp.getBoolean("autoUpdate", true)
+        set(v) { sp.edit().putBoolean("autoUpdate", v).apply() }
+
+    var lastCheck: Long
+        get() = sp.getLong("lastCheck", 0L)
+        set(v) { sp.edit().putLong("lastCheck", v).apply() }
+
+    var skippedTag: String
+        get() = s("skippedTag", "")
+        set(v) { put("skippedTag", v) }
 }

@@ -20,5 +20,9 @@ Mặc định dùng các bản ONNX của [StemSplitio](https://huggingface.co/S
 Push → tab **Actions** → artifact `STEMStudio-debug`. Push tag `v*` → job `release` build APK ký bằng key của cậu và tạo GitHub Release.
 Secrets cần có: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Không có keystore thì release ký bằng debug key (vẫn cài được nhưng không dùng để phát hành).
 
+## Tự cập nhật
+Bản release kiểm tra `releases/latest` của GitHub (repo phải **public**), so với `versionName` đang cài, rồi tải APK và mở trình cài đặt của Android. Android chỉ cho cài đè khi APK ký cùng key. Bản Dev không tự cập nhật.
+Phát hành bản mới: `git tag v0.2.2 && git push origin v0.2.2` — workflow tự đặt `versionName` theo tag và tăng `versionCode`.
+
 ## Việc tiếp theo
 Overlap giữa các chunk (bỏ vết nối), pitch/tempo, lyrics LRC/Whisper, MediaSession + thông báo phát nhạc.

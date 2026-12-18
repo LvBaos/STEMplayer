@@ -58,7 +58,15 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          # Tag v0.2.2 -> versionName 0.2.2; versionCode tự tăng theo số lần chạy
+          APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          APP_CODE: ${{ github.run_number }}
         run: gradle assembleRelease --stacktrace
+      - name: Đặt tên APK
+        run: |
+          cd app/build/outputs/apk/release
+          mv ./*.apk "STEMStudio-${GITHUB_REF_NAME//\//-}.apk"
+          ls -l
       - uses: actions/upload-artifact@v4
         with:
           name: STEMStudio-release

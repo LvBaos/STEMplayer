@@ -20,6 +20,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun App(vm: MainVM) {
+    var showCredits by remember { mutableStateOf(false) }
+    UpdateDialogs(vm)
+    if (showCredits) CreditsScreen(vm) { showCredits = false }
+    else MainScaffold(vm) { showCredits = true }
+}
+
+@Composable
+fun MainScaffold(vm: MainVM, openCredits: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
@@ -44,7 +52,7 @@ fun App(vm: MainVM) {
                 1 -> Studio(vm) { tab = 3 }
                 2 -> QueueScreen(vm)
                 3 -> Mixer(vm)
-                else -> SettingsScreen(vm)
+                else -> SettingsScreen(vm, openCredits)
             }
         }
     }
@@ -179,7 +187,7 @@ private fun Choice(selected: Boolean, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(vm: MainVM) {
+fun SettingsScreen(vm: MainVM, openCredits: () -> Unit) {
     val ctx = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var customUrl by remember { mutableStateOf("") }
@@ -266,5 +274,29 @@ fun SettingsScreen(vm: MainVM) {
             OutlinedButton(onClick = { importAllPicker.launch(arrayOf("*/*")) }) { Text("📥 Nhập nhiều project") }
         }
         if (vm.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Cập nhật", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Phiên bản hiện tại: ${vm.versionName}" + if (vm.isDebug) " (bản Dev, không tự cập nhật)" else "",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = vm.autoCheck, onCheckedChange = { vm.setAutoCheck(it) })
+            Spacer(Modifier.width(8.dp))
+            Text("Tự kiểm tra khi mở app")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.checkUpdate(false) }, enabled = !vm.isDebug) { Text("Kiểm tra ngay") }
+            if (vm.updateInfo != null) {
+                OutlinedButton(onClick = { vm.startUpdate() }) { Text("Cập nhật ${vm.updateInfo?.tag}") }
+            }
+        }
+        if (vm.updateStatus.isNotBlank()) Text(vm.updateStatus, style = MaterialTheme.typography.bodySmall)
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        OutlinedButton(onClick = openCredits, modifier = Modifier.fillMaxWidth()) {
+            Text("ℹ️ Giới thiệu, bản quyền & credits")
+        }
     }
 }

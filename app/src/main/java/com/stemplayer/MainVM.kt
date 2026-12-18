@@ -40,6 +40,16 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
     var pendingStems by mutableStateOf<PendingStems?>(null)
 
+    // Cập nhật
+    val isDebug = Updater.isDebuggable(app)
+    val versionName = Updater.currentVersion(app)
+    var updateInfo by mutableStateOf<UpdateInfo?>(null)
+    var showUpdate by mutableStateOf(false)
+    var updateStatus by mutableStateOf("")
+    var updateProgress by mutableStateOf<Float?>(null)
+    var autoCheck by mutableStateOf(prefs.autoUpdate)
+    private var downloadedApk: File? = null
+
     // Player
     val player = StemPlayer()
     var current by mutableStateOf<TrackEntity?>(null)
@@ -50,6 +60,8 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     var durMs by mutableLongStateOf(0L)
 
     init {
+        if (!isDebug) viewModelScope.launch(Dispatchers.IO) { File(ctx.cacheDir, "update").deleteRecursively() }
+        if (!isDebug && prefs.autoUpdate && System.currentTimeMillis() - prefs.lastCheck > 6 * 3600_000L) checkUpdate(true)
         viewModelScope.launch {
             while (true) {
                 delay(250)
@@ -240,6 +252,52 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         Scheduler.schedule(ctx, false)
         message = "Đã đưa vào hàng đợi với ${m.name}"
     }
+
+    // ---- Cập nhật ----
+    fun checkUpdate(silent: Boolean) = viewModelScope.launch {
+        if (isDebug) {
+            if (!silent) message = "Bản Dev không tự cập nhật. Hãy dùng bản release."
+            return@launch
+        }
+        updateStatus = "Đang kiểm tra…"
+        try {
+            val info = Updater.fetchLatest()
+            prefs.lastCheck = System.currentTimeMillis()
+            if (Updater.newer(info.version, versionName)) {
+                updateInfo = info
+                updateStatus = "Có bản mới ${info.tag}"
+                if (!silent || prefs.skippedTag != info.tag) showUpdate = true
+            } else {
+                updateInfo = null
+                updateStatus = "Đang dùng bản mới nhất ($versionName)"
+            }
+        } catch (e: Exception) {
+            updateStatus = "Không kiểm tra được: ${e.message}"
+            if (!silent) message = updateStatus
+        }
+    }
+
+    fun startUpdate() {
+        val info = updateInfo ?: return
+        showUpdate = false
+        viewModelScope.launch {
+            updateProgress = 0f
+            try {
+                val cached = downloadedApk?.takeIf { it.exists() && it.name.contains(info.version) }
+                val f = cached ?: Updater.download(ctx, info) { updateProgress = it }.also { downloadedApk = it }
+                updateProgress = null
+                if (!Updater.install(ctx, f)) {
+                    message = "Hãy bật \"Cho phép cài ứng dụng\" cho STEMStudio, quay lại và bấm Cập nhật lần nữa."
+                }
+            } catch (e: Exception) {
+                updateProgress = null
+                message = "Tải bản cập nhật lỗi: ${e.message}"
+            }
+        }
+    }
+
+    fun skipThisVersion() { updateInfo?.let { prefs.skippedTag = it.tag }; showUpdate = false }
+    fun setAutoCheck(b: Boolean) { autoCheck = b; prefs.autoUpdate = b }
 
     // ---- Player ----
     fun play(t: TrackEntity) {
