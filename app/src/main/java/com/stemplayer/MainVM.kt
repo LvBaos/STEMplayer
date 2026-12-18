@@ -297,7 +297,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun skipThisVersion() { updateInfo?.let { prefs.skippedTag = it.tag }; showUpdate = false }
-    fun setAutoCheck(b: Boolean) { autoCheck = b; prefs.autoUpdate = b }
+    fun chooseAutoCheck(b: Boolean) { autoCheck = b; prefs.autoUpdate = b }
 
     // ---- Player ----
     fun play(t: TrackEntity) {

@@ -2,6 +2,8 @@ package com.stemplayer
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -63,6 +65,8 @@ private fun CreditCard(c: Credit) {
 
 @Composable
 fun CreditsScreen(vm: MainVM, onBack: () -> Unit) {
+    var showLicense by remember { mutableStateOf(false) }
+    if (showLicense) { LicenseScreen { showLicense = false }; return }
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val uri = LocalUriHandler.current
@@ -79,6 +83,12 @@ fun CreditsScreen(vm: MainVM, onBack: () -> Unit) {
             )
             Text("Package: ${ctx.packageName}", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { uri.openUri(Updater.REPO_URL) }) { Text("Mã nguồn & bản phát hành trên GitHub ↗") }
+            Text(
+                "Giấy phép: GNU GPL v3.0. Bạn được dùng, sửa và chia sẻ lại; bản sửa đổi khi phát hành phải giữ cùng " +
+                    "giấy phép và kèm mã nguồn (liên kết GitHub ở trên là nơi có mã nguồn).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { showLicense = true }) { Text("Đọc toàn văn giấy phép GPL v3.0") }
 
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text("Model tách stem", style = MaterialTheme.typography.titleMedium)
@@ -128,5 +138,28 @@ fun UpdateDialogs(vm: MainVM) {
             text = { LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {},
         )
+    }
+}
+
+@Composable
+fun LicenseScreen(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val ctx = LocalContext.current
+    val paras = remember {
+        ctx.assets.open("licenses/GPL-3.0.txt").bufferedReader().use { it.readText() }
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    Scaffold { pad ->
+        LazyColumn(
+            Modifier.padding(pad).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                TextButton(onClick = onBack) { Text("‹ Quay lại") }
+                Text("GNU General Public License v3.0", style = MaterialTheme.typography.titleMedium)
+            }
+            items(paras) { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
     }
 }

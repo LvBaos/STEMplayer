@@ -20,6 +20,10 @@ Mặc định dùng các bản ONNX của [StemSplitio](https://huggingface.co/S
 Push → tab **Actions** → artifact `STEMStudio-debug`. Push tag `v*` → job `release` build APK ký bằng key của cậu và tạo GitHub Release.
 Secrets cần có: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Không có keystore thì release ký bằng debug key (vẫn cài được nhưng không dùng để phát hành).
 
+## Giấy phép
+Copyright © 2026 LvBaos. STEMStudio là phần mềm tự do, phát hành theo **GNU General Public License v3.0** (xem file [LICENSE](LICENSE)).
+Model AI không nằm trong repo và có giấy phép riêng (xem trang Credits trong app).
+
 ## Tự cập nhật
 Bản release kiểm tra `releases/latest` của GitHub (repo phải **public**), so với `versionName` đang cài, rồi tải APK và mở trình cài đặt của Android. Android chỉ cho cài đè khi APK ký cùng key. Bản Dev không tự cập nhật.
 Phát hành bản mới: `git tag v0.2.2 && git push origin v0.2.2` — workflow tự đặt `versionName` theo tag và tăng `versionCode`.

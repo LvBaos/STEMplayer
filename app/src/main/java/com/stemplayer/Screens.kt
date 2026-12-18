@@ -282,7 +282,7 @@ fun SettingsScreen(vm: MainVM, openCredits: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = vm.autoCheck, onCheckedChange = { vm.setAutoCheck(it) })
+            Switch(checked = vm.autoCheck, onCheckedChange = { vm.chooseAutoCheck(it) })
             Spacer(Modifier.width(8.dp))
             Text("Tự kiểm tra khi mở app")
         }
