@@ -32,7 +32,11 @@ pub fn stem_names(n: usize) -> Vec<String> {
     v.into_iter().map(String::from).collect()
 }
 
+/// Thư mục dữ liệu. Đặt biến môi trường STEMSTUDIO_DATA_DIR để dùng chỗ khác (bản portable, hoặc khi chạy test).
 pub fn data_dir() -> PathBuf {
+    if let Some(p) = std::env::var_os("STEMSTUDIO_DATA_DIR") {
+        return PathBuf::from(p);
+    }
     dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("STEMStudio")
 }
 pub fn projects_dir() -> PathBuf { data_dir().join("projects") }

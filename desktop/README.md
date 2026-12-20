@@ -25,6 +25,9 @@ STEMStudio.exe --serve 8765 MACGHEPDOI model.onnx         # chỉ chạy server,
 ```
 (Bản phát hành Windows không mở cửa sổ console, nên hai lệnh sau chủ yếu dùng khi tự build.)
 
+## Thư mục dữ liệu
+Mặc định ở `%APPDATA%\STEMStudio` (project, model, cấu hình). Đặt biến môi trường `STEMSTUDIO_DATA_DIR` để dùng chỗ khác, ví dụ để chạy bản portable trên USB.
+
 ## Tự build
 Cần Rust (stable). `cd desktop && cargo build --release`. Đặt `onnxruntime.dll` (v1.22.x) cạnh file exe hoặc trỏ biến môi trường `ORT_DYLIB_PATH`.
 

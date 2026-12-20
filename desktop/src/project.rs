@@ -251,8 +251,9 @@ mod tests {
     #[test]
     fn roundtrip_export_import_mix() {
         let tmp = std::env::temp_dir().join(format!("stemstudio-test-{}", new_id()));
-        std::env::set_var("XDG_DATA_HOME", &tmp);
-        std::env::set_var("HOME", &tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        // Chạy được trên mọi hệ điều hành (Windows bỏ qua XDG_DATA_HOME / HOME)
+        std::env::set_var("STEMSTUDIO_DATA_DIR", &tmp);
         let n = 44100 * 2 * 2; // 2 giây stereo
         let a: Vec<i16> = (0..n).map(|i| ((i % 200) as i16 - 100) * 50).collect();
         let b: Vec<i16> = a.iter().map(|v| v / 2).collect();

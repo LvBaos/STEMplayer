@@ -11,6 +11,7 @@
 - **Android — Tempo và cao độ** trong Mixer: tempo 0.5–1.5×, cao độ ±6 bán cung (WSOLA + nội suy, viết bằng Kotlin, không cần NDK).
 - **Android — Thông báo điều khiển nhạc** (MediaSession): phát/tạm dừng/dừng ở thông báo, màn hình khoá, tai nghe, Bluetooth; nhạc tiếp tục phát khi thoát app; xin audio focus và tự dừng khi rút tai nghe.
 - Lệnh `--separate` cho bản PC: tách một file nhạc ra `.stemproj` không cần giao diện.
+- Bản PC: biến môi trường `STEMSTUDIO_DATA_DIR` để đổi thư mục dữ liệu (dùng cho bản portable hoặc khi chạy test).
 
 ### Thay đổi
 - **Tách stem theo đoạn chồng lấp 25% và cộng mờ dần (overlap-add)** trên cả Android và PC, loại bỏ vết nối nghe được ở mỗi ~7.8 giây. Đổi cách chia đoạn nên tiến độ dở dang của bản cũ sẽ chạy lại từ đầu; thời gian tách tăng khoảng 33%.
