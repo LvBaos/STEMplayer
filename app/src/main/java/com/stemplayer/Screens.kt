@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 
 @Composable
 fun App(vm: MainVM) {
@@ -60,6 +61,7 @@ fun MainScaffold(vm: MainVM, openCredits: () -> Unit) {
 
 private fun statusText(t: TrackEntity) = when (t.status) {
     "QUEUED" -> "Đang chờ"
+    "REMOTE" -> "PC: ${t.error ?: ""}" + if (t.lastChunk in 1..99) " ${t.lastChunk}%" else ""
     "PROCESSING" -> "Đang tách ${t.lastChunk}/${t.totalChunks}"
     "DONE" -> "✓ Đã tách (${t.modelId})"
     "FAILED" -> "Lỗi: ${t.error}"
@@ -112,9 +114,16 @@ fun Library(vm: MainVM, openMixer: () -> Unit) {
             }
         }
         if (vm.selected.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.queueSelected() }, modifier = Modifier.weight(1f)) {
-                    Text("Xử lý ${vm.selected.size} bài")
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { vm.queueSelected() }, modifier = Modifier.weight(1f)) {
+                        Text("Xử lý trên máy (${vm.selected.size})")
+                    }
+                    if (vm.pcHost.isNotBlank()) {
+                        OutlinedButton(onClick = { vm.sendSelectedToPc() }, modifier = Modifier.weight(1f)) {
+                            Text("Gửi sang PC")
+                        }
+                    }
                 }
                 TextButton(onClick = { vm.clearSel() }) { Text("Bỏ chọn") }
             }
@@ -176,6 +185,16 @@ fun Mixer(vm: MainVM) {
             Text(name.replaceFirstChar { it.uppercase() })
             Slider(value = vm.gains.getOrElse(i) { 1f }, onValueChange = { vm.setGain(i, it) }, valueRange = 0f..1.5f)
         }
+        HorizontalDivider()
+        Text("Tempo: ${"%.2f".format(vm.tempo)}×")
+        Slider(value = vm.tempo, onValueChange = { vm.chooseTempo(it) }, valueRange = 0.5f..1.5f)
+        val p = vm.pitch.roundToInt()
+        Text("Cao độ: " + (if (p > 0) "+$p" else "$p") + " bán cung")
+        Slider(
+            value = vm.pitch, onValueChange = { vm.choosePitch(it.roundToInt().toFloat()) },
+            valueRange = -6f..6f, steps = 11,
+        )
+        TextButton(onClick = { vm.resetTempoPitch() }) { Text("Reset tempo & cao độ") }
     }
 }
 
@@ -274,6 +293,26 @@ fun SettingsScreen(vm: MainVM, openCredits: () -> Unit) {
             OutlinedButton(onClick = { importAllPicker.launch(arrayOf("*/*")) }) { Text("📥 Nhập nhiều project") }
         }
         if (vm.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Máy chủ PC (xử lý nhanh hơn)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Mở STEMStudio Desktop trên PC → tab Server → Bật server, rồi nhập địa chỉ và mã hiển thị ở đó. " +
+                "Điện thoại và PC phải cùng mạng Wi-Fi.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        var hostText by remember { mutableStateOf(vm.pcHost) }
+        var tokenText by remember { mutableStateOf(vm.pcToken) }
+        OutlinedTextField(
+            value = hostText, onValueChange = { hostText = it }, singleLine = true,
+            label = { Text("Địa chỉ PC, ví dụ 192.168.1.5:8765") }, modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = tokenText, onValueChange = { tokenText = it }, singleLine = true,
+            label = { Text("Mã ghép đôi") }, modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = { vm.savePcServer(hostText, tokenText); vm.testPc() }) { Text("Lưu & kiểm tra kết nối") }
+        if (vm.pcStatus.isNotBlank()) Text(vm.pcStatus, style = MaterialTheme.typography.bodySmall)
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Cập nhật", style = MaterialTheme.typography.titleMedium)

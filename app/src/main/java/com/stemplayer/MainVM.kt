@@ -51,15 +51,29 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     private var downloadedApk: File? = null
 
     // Player
-    val player = StemPlayer()
+    val player: StemPlayer get() = Playback.player
     var current by mutableStateOf<TrackEntity?>(null)
     var stemNames by mutableStateOf<List<String>>(emptyList())
     val gains = mutableStateListOf<Float>()
     var playing by mutableStateOf(false)
     var posMs by mutableLongStateOf(0L)
     var durMs by mutableLongStateOf(0L)
+    var tempo by mutableFloatStateOf(1f)
+    var pitch by mutableFloatStateOf(0f)
+
+    // Máy chủ PC
+    var pcHost by mutableStateOf(prefs.pcHost)
+    var pcToken by mutableStateOf(prefs.pcToken)
+    var pcStatus by mutableStateOf("")
 
     init {
+        // Nhạc có thể vẫn đang phát khi Activity bị huỷ rồi mở lại: khôi phục trạng thái giao diện
+        Playback.track?.let { t ->
+            current = t; stemNames = Playback.stems
+            gains.addAll(player.gains.toList())
+            durMs = player.totalFrames * 1000 / StemPlayer.SR
+            tempo = player.tempo; pitch = player.pitchSemis; playing = player.isPlaying
+        }
         if (!isDebug) viewModelScope.launch(Dispatchers.IO) { File(ctx.cacheDir, "update").deleteRecursively() }
         if (!isDebug && prefs.autoUpdate && System.currentTimeMillis() - prefs.lastCheck > 6 * 3600_000L) checkUpdate(true)
         viewModelScope.launch {
@@ -125,8 +139,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Hàng đợi ----
-    fun pauseQueue() { WorkManager.getInstance(ctx).cancelUniqueWork(Scheduler.NAME) }
-    fun resumeQueue() = viewModelScope.launch { dao.requeueInterrupted(); Scheduler.schedule(ctx, true) }
+    fun pauseQueue() { Scheduler.cancelAll(ctx) }
+    fun resumeQueue() = viewModelScope.launch {
+        dao.requeueInterrupted()
+        if (dao.queuedCount() > 0) Scheduler.schedule(ctx, true)
+        if (dao.remoteCount() > 0) Scheduler.scheduleRemote(ctx, true)
+    }
     fun cancelQueue() { pauseQueue(); viewModelScope.launch { dao.clearQueue() } }
 
     // ---- Cài đặt / model ----
@@ -299,6 +317,36 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun skipThisVersion() { updateInfo?.let { prefs.skippedTag = it.tag }; showUpdate = false }
     fun chooseAutoCheck(b: Boolean) { autoCheck = b; prefs.autoUpdate = b }
 
+    // ---- Máy chủ PC ----
+    fun savePcServer(host: String, token: String) {
+        pcHost = host.trim(); pcToken = token.trim()
+        prefs.pcHost = pcHost; prefs.pcToken = pcToken
+    }
+
+    fun testPc() = viewModelScope.launch {
+        if (pcHost.isBlank()) { pcStatus = "Chưa nhập địa chỉ PC"; return@launch }
+        pcStatus = "Đang kết nối…"
+        try {
+            val o = withContext(Dispatchers.IO) { PcServer(pcHost, pcToken).info() }
+            pcStatus = if (o.optBoolean("modelReady")) "✓ ${o.optString("app")} ${o.optString("version")} · model: ${o.optString("model")}"
+            else "⚠ Kết nối được nhưng PC chưa có model"
+        } catch (e: Exception) { pcStatus = "✗ " + (e.message ?: e.javaClass.simpleName) }
+    }
+
+    fun sendSelectedToPc() = viewModelScope.launch {
+        if (pcHost.isBlank()) { message = "Chưa cấu hình máy chủ PC (Cài đặt → Máy chủ PC)"; return@launch }
+        val n = selected.size
+        selected.toList().chunked(500).forEach { dao.queueRemote(it) }
+        selected.clear()
+        Scheduler.scheduleRemote(ctx, false)
+        message = "Đã đưa $n bài vào hàng đợi gửi sang PC"
+    }
+
+    // ---- Tempo / cao độ ----
+    fun chooseTempo(v: Float) { tempo = v; player.tempo = v }
+    fun choosePitch(v: Float) { pitch = v; player.pitchSemis = v }
+    fun resetTempoPitch() { chooseTempo(1f); choosePitch(0f) }
+
     // ---- Player ----
     fun play(t: TrackEntity) {
         val dir = t.stemDir?.let { File(it) }
@@ -313,16 +361,21 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             val g = t.gainList?.split(",")?.mapNotNull { it.toFloatOrNull() }
             if (g != null && g.size == stems.size) g.forEachIndexed { i, v -> gains[i] = v; player.gains[i] = v }
             durMs = player.totalFrames * 1000 / StemPlayer.SR; posMs = 0
-            player.play(); playing = true
+            tempo = 1f; pitch = 0f; player.tempo = 1f; player.pitchSemis = 0f
+            Playback.init(ctx)
+            Playback.track = t; Playback.stems = stems; Playback.title = t.title
+            Playback.play(); playing = true
+            PlaybackService.sync(ctx)
         } catch (e: Exception) { message = "Lỗi phát: ${e.message}" }
     }
 
-    fun togglePlay() { if (playing) player.pause() else player.play(); playing = !playing }
-    fun seek(ms: Long) { player.seekToFrame(ms * StemPlayer.SR / 1000); posMs = ms }
+    fun togglePlay() { if (playing) Playback.pause() else Playback.play(); playing = !playing; PlaybackService.sync(ctx) }
+    fun seek(ms: Long) { Playback.seekMs(ms); posMs = ms; PlaybackService.sync(ctx) }
     fun setGain(i: Int, g: Float) { gains[i] = g; player.gains[i] = g }
     fun karaoke() { val i = stemNames.indexOf("vocals"); if (i >= 0) setGain(i, 0f) }
     fun resetGains() { for (i in gains.indices) setGain(i, 1f) }
-    private fun stop() { player.release(); current = null; playing = false }
+    private fun stop() { Playback.clear(); PlaybackService.stop(ctx); current = null; playing = false }
 
-    override fun onCleared() { player.release() }
+    // Không giải phóng player ở đây: nhạc tiếp tục phát qua PlaybackService khi thoát giao diện.
+    override fun onCleared() { }
 }

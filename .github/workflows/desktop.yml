@@ -1,0 +1,72 @@
+name: Desktop Build (Windows)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  ORT_VERSION: "1.22.0"   # phải khớp phiên bản mà crate `ort` 2.0.0-rc.10 yêu cầu
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Build release
+        working-directory: desktop
+        run: cargo build --release --locked
+
+      - name: Test
+        working-directory: desktop
+        run: cargo test --release --locked
+
+      - name: Tải ONNX Runtime ${{ env.ORT_VERSION }} (Windows x64)
+        run: |
+          $v = $env:ORT_VERSION
+          Invoke-WebRequest "https://github.com/microsoft/onnxruntime/releases/download/v$v/onnxruntime-win-x64-$v.zip" -OutFile ort.zip
+          Expand-Archive ort.zip -DestinationPath ort
+          Get-ChildItem "ort/onnxruntime-win-x64-$v/lib" | Select-Object Name, Length
+
+      - name: Đóng gói
+        run: |
+          $v = $env:ORT_VERSION
+          $name = "STEMStudio-Desktop-windows-x64"
+          New-Item -ItemType Directory -Force -Path $name | Out-Null
+          Copy-Item desktop/target/release/stemstudio-desktop.exe "$name/STEMStudio.exe"
+          Copy-Item "ort/onnxruntime-win-x64-$v/lib/onnxruntime.dll" $name
+          if (Test-Path "ort/onnxruntime-win-x64-$v/lib/onnxruntime_providers_shared.dll") {
+            Copy-Item "ort/onnxruntime-win-x64-$v/lib/onnxruntime_providers_shared.dll" $name
+          }
+          Copy-Item LICENSE $name
+          Copy-Item desktop/README.md "$name/README.md"
+          Compress-Archive -Path $name -DestinationPath "$name.zip" -Force
+          Get-Item "$name.zip" | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: STEMStudio-Desktop-windows-x64
+          path: STEMStudio-Desktop-windows-x64.zip
+
+      - name: Đính kèm vào GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: STEMStudio-Desktop-windows-x64.zip

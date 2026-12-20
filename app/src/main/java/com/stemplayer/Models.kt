@@ -103,4 +103,13 @@ class Prefs(ctx: Context) {
     var skippedTag: String
         get() = s("skippedTag", "")
         set(v) { put("skippedTag", v) }
+
+    /** Máy chủ PC (STEMStudio Desktop ở chế độ server). */
+    var pcHost: String
+        get() = s("pcHost", "")
+        set(v) { put("pcHost", v) }
+
+    var pcToken: String
+        get() = s("pcToken", "")
+        set(v) { put("pcToken", v) }
 }

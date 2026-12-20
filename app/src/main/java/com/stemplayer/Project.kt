@@ -112,36 +112,46 @@ object Project {
         }
     }
 
+    class ProjMeta(val title: String, val model: String?, val stems: List<String>, val gains: String?)
+
+    /** Giải nén .stemproj vào [dir] và kiểm tra hợp lệ. Ném lỗi nếu file hỏng (người gọi tự dọn [dir]). */
+    fun extractInto(input: InputStream, dir: File): ProjMeta {
+        dir.mkdirs()
+        ZipInputStream(BufferedInputStream(input)).use { z ->
+            var e = z.nextEntry
+            while (e != null) {
+                val name = File(e.name).name   // chặn zip-slip
+                if (!e.isDirectory && (name == "project.json" || name.endsWith(".wav", ignoreCase = true))) {
+                    File(dir, name).outputStream().use { z.copyTo(it) }
+                }
+                e = z.nextEntry
+            }
+        }
+        val metaFile = File(dir, "project.json")
+        require(metaFile.exists()) { "Không phải file .stemproj hợp lệ" }
+        val m = JSONObject(metaFile.readText())
+        val sa = m.getJSONArray("stems")
+        val stems = List(sa.length()) { sa.getString(it) }
+        require(stems.isNotEmpty() && stems.all { STEM_NAME.matches(it) && File(dir, "$it.wav").exists() }) {
+            "Thiếu hoặc sai tên file stem trong project"
+        }
+        val ga = m.optJSONArray("gains")
+        val model = m.optString("model").takeIf { it.isNotEmpty() && it != "null" }
+        return ProjMeta(
+            title = m.optString("title", "Imported").ifBlank { "Imported" }, model = model, stems = stems,
+            gains = ga?.let { g -> (0 until g.length()).joinToString(",") { g.getDouble(it).toString() } },
+        )
+    }
+
     fun importProject(ctx: Context, input: InputStream): TrackEntity {
         val id = UUID.randomUUID().toString().take(12)
-        val dir = File(StemStore.root(ctx), "imp_$id").apply { mkdirs() }
+        val dir = File(StemStore.root(ctx), "imp_$id")
         try {
-            ZipInputStream(BufferedInputStream(input)).use { z ->
-                var e = z.nextEntry
-                while (e != null) {
-                    val name = File(e.name).name   // chặn zip-slip
-                    if (!e.isDirectory && (name == "project.json" || name.endsWith(".wav", ignoreCase = true))) {
-                        File(dir, name).outputStream().use { z.copyTo(it) }
-                    }
-                    e = z.nextEntry
-                }
-            }
-            val metaFile = File(dir, "project.json")
-            require(metaFile.exists()) { "Không phải file .stemproj hợp lệ" }
-            val m = JSONObject(metaFile.readText())
-            val sa = m.getJSONArray("stems")
-            val stems = List(sa.length()) { sa.getString(it) }
-            require(stems.isNotEmpty() && stems.all { STEM_NAME.matches(it) && File(dir, "$it.wav").exists() }) {
-                "Thiếu hoặc sai tên file stem trong project"
-            }
-            val ga = m.optJSONArray("gains")
-            val model = m.optString("model").takeIf { it.isNotEmpty() && it != "null" }
+            val m = extractInto(input, dir)
             return TrackEntity(
-                uri = "stemstudio://$id", folderUri = IMPORTED,
-                title = m.optString("title", "Imported").ifBlank { "Imported" },
-                status = "DONE", modelId = model,
-                stemList = stems.joinToString(","), stemDir = dir.path,
-                gainList = ga?.let { g -> (0 until g.length()).joinToString(",") { g.getDouble(it).toString() } },
+                uri = "stemstudio://$id", folderUri = IMPORTED, title = m.title,
+                status = "DONE", modelId = m.model,
+                stemList = m.stems.joinToString(","), stemDir = dir.path, gainList = m.gains,
             )
         } catch (e: Throwable) {
             dir.deleteRecursively(); throw e

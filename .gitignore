@@ -6,3 +6,6 @@ local.properties
 .DS_Store
 *.jks
 *.keystore
+
+# Rust
+desktop/target/

@@ -15,8 +15,8 @@ android {
         applicationId = "com.LvBaos.STEMStudio"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("APP_CODE")?.toIntOrNull()?.plus(100)) ?: 3
-        versionName = System.getenv("APP_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.2.1"
+        versionCode = (System.getenv("APP_CODE")?.toIntOrNull()?.plus(100)) ?: 4
+        versionName = System.getenv("APP_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a") }
         manifestPlaceholders["appLabel"] = "STEMStudio"
     }
