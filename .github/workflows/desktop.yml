@@ -45,7 +45,7 @@ jobs:
           Expand-Archive ort.zip -DestinationPath ort
           Get-ChildItem "ort/onnxruntime-win-x64-$v/lib" | Select-Object Name, Length
 
-      - name: Đóng gói
+      - name: Chuẩn bị thư mục phát hành
         run: |
           $v = $env:ORT_VERSION
           $name = "STEMStudio-Desktop-windows-x64"
@@ -56,7 +56,34 @@ jobs:
             Copy-Item "ort/onnxruntime-win-x64-$v/lib/onnxruntime_providers_shared.dll" $name
           }
           Copy-Item LICENSE $name
+          Copy-Item desktop/assets/OFL.txt "$name/OFL-BeVietnamPro.txt"
           Copy-Item desktop/README.md "$name/README.md"
+
+      # Ký bằng chứng chỉ riêng nếu có secret WINDOWS_PFX_BASE64 + WINDOWS_PFX_PASSWORD (xem hướng dẫn ký ở README).
+      - name: Ký STEMStudio.exe (nếu có chứng chỉ)
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          if (-not $env:PFX_BASE64) {
+            Write-Host "::warning::Không có WINDOWS_PFX_BASE64, STEMStudio.exe sẽ không được ký"
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "Không tìm thấy signtool.exe trên runner" }
+          $exe = "STEMStudio-Desktop-windows-x64\STEMStudio.exe"
+          & $signtool sign /f $pfx /p $env:PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "STEMStudio Desktop" $exe
+          if ($LASTEXITCODE -ne 0) { throw "signtool thất bại ($LASTEXITCODE)" }
+          Remove-Item $pfx -Force
+          # Chứng chỉ tự ký sẽ báo "chưa được tin cậy" trên máy chưa cài chứng chỉ của bạn — bình thường.
+          Get-AuthenticodeSignature $exe | Format-List Status, StatusMessage, SignerCertificate
+
+      - name: Nén zip
+        run: |
+          $name = "STEMStudio-Desktop-windows-x64"
           Compress-Archive -Path $name -DestinationPath "$name.zip" -Force
           Get-Item "$name.zip" | Select-Object Name, Length
 

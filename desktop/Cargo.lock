@@ -1818,6 +1818,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.13.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b2eeee38fef3aa9b4cc5f1beea8a2444fc00e7377cafae396de3f5c2065e24"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3474,13 +3484,15 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stemstudio-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "cpal",
  "dirs",
  "eframe",
  "hound",
+ "if-addrs",
  "ort",
  "rand 0.8.8",
  "rfd",

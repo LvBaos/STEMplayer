@@ -13,7 +13,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -27,6 +27,8 @@ pub struct ServerCfg {
     pub token: String,
     pub model: PathBuf,
     pub threads: usize,
+    /// Chỉ lắng nghe trên card mạng có IP này; None = mọi card.
+    pub bind: Option<Ipv4Addr>,
 }
 
 pub type Logger = Arc<dyn Fn(String) + Send + Sync>;
@@ -77,17 +79,39 @@ pub fn is_lan(ip: IpAddr) -> bool {
     }
 }
 
-/// Địa chỉ IP LAN chính của máy (không gửi gói tin nào ra ngoài).
-pub fn local_ip() -> Option<IpAddr> {
-    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    s.connect("8.8.8.8:80").ok()?;
-    Some(s.local_addr().ok()?.ip())
+/// Một card mạng có địa chỉ IPv4 (không tính loopback).
+#[derive(Clone, Debug)]
+pub struct NetIf {
+    pub name: String,
+    pub ip: Ipv4Addr,
+}
+
+impl NetIf {
+    pub fn label(&self) -> String { format!("{} — {}", self.name, self.ip) }
+}
+
+/// Liệt kê các card mạng IPv4. Địa chỉ mạng riêng (192.168.x.x, 10.x.x.x, 172.16-31.x.x) xếp trước,
+/// địa chỉ tự cấp (169.254.x.x) xếp cuối.
+pub fn list_interfaces() -> Vec<NetIf> {
+    let mut v: Vec<NetIf> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.is_loopback())
+        .filter_map(|i| match i.ip() {
+            IpAddr::V4(ip) => Some(NetIf { name: i.name.clone(), ip }),
+            _ => None,
+        })
+        .collect();
+    v.sort_by_key(|i| if i.ip.is_link_local() { 2 } else if i.ip.is_private() { 0 } else { 1 });
+    v.dedup_by(|a, b| a.ip == b.ip);
+    v
 }
 
 pub fn start(cfg: ServerCfg, log: Logger) -> Result<ServerHandle> {
     crate::ortinit::ensure()?;
+    let host = IpAddr::V4(cfg.bind.unwrap_or(Ipv4Addr::UNSPECIFIED));
     let server = Arc::new(
-        Server::http(("0.0.0.0", cfg.port)).map_err(|e| anyhow!("Không mở được cổng {}: {e}", cfg.port))?,
+        Server::http((host, cfg.port)).map_err(|e| anyhow!("Không mở được {}:{}: {e}", host, cfg.port))?,
     );
     let root = server_dir();
     fs::create_dir_all(&root)?;
@@ -109,7 +133,7 @@ pub fn start(cfg: ServerCfg, log: Logger) -> Result<ServerHandle> {
             }
         });
     }
-    (state.log)(format!("Server đã chạy ở cổng {}", cfg.port));
+    (state.log)(format!("Server đã chạy ở {}:{}", host, cfg.port));
     Ok(ServerHandle { server, state })
 }
 

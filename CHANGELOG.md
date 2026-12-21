@@ -2,6 +2,16 @@
 
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/). Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## [0.3.1] — 2026-12-21
+
+### Sửa
+- **Bản PC: chữ tiếng Việt bị ô vuông** (ạ, ọ, ệ, ặ, ầ, ử…): font mặc định của egui thiếu nhiều chữ có dấu. Nhúng sẵn font Be Vietnam Pro (SIL OFL 1.1) làm font chính.
+- Bản PC: thay các ký hiệu không có trong font (✓ ✕ ✗ 🎛) bằng chữ hoặc biểu tượng khác. Thêm bài test tự kiểm tra mọi ký tự trong giao diện đều có glyph, để lỗi này không quay lại.
+
+### Thêm
+- **Bản PC: chọn card mạng cho server** (tab Server → *Card mạng*): *Tự động* hoặc một card cụ thể, hiển thị tên card + IP (Wi-Fi, Ethernet, VPN…). Khi chọn một card, server chỉ lắng nghe trên card đó. Ở chế độ tự động, app liệt kê mọi địa chỉ để chọn đúng cái cùng mạng với điện thoại, thay vì chỉ đoán một IP mặc định (hay ra IP của VPN/WARP).
+- Lệnh `--serve` nhận thêm tham số IP card mạng: `--serve <cổng> <mã> <model.onnx> [IP]`.
+
 ## [0.3.0] — 2026-12-20
 
 ### Thêm

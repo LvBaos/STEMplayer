@@ -65,6 +65,8 @@ pub struct Config {
     pub token: String,
     pub threads: usize,
     pub autostart_server: bool,
+    /// IPv4 của card mạng mà server lắng nghe (để trống = tự động, lắng nghe mọi card).
+    pub bind_ip: String,
 }
 
 impl Default for Config {
@@ -76,6 +78,7 @@ impl Default for Config {
             token: new_token(),
             threads: std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4),
             autostart_server: false,
+            bind_ip: String::new(),
         }
     }
 }

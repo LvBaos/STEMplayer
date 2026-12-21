@@ -3,6 +3,7 @@
 mod app;
 mod audio;
 mod config;
+mod fonts;
 mod ortinit;
 mod player;
 mod project;
@@ -23,11 +24,12 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        // stemstudio-desktop --serve <cổng> <mã> <model.onnx>
-        Some("--serve") if args.len() == 4 => {
+        // stemstudio-desktop --serve <cổng> <mã> <model.onnx> [IP card mạng]
+        Some("--serve") if args.len() >= 4 => {
             let cfg = server::ServerCfg {
                 port: args[1].parse().unwrap_or(8765), token: args[2].clone(),
                 model: args[3].clone().into(), threads: 4,
+                bind: args.get(4).and_then(|s| s.parse().ok()),
             };
             match server::start(cfg, Arc::new(|m| eprintln!("{m}"))) {
                 Ok(_h) => loop { std::thread::sleep(std::time::Duration::from_secs(3600)); },

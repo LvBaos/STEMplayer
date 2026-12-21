@@ -3,6 +3,7 @@ use crate::player::Player;
 use crate::project::{self, Project};
 use crate::{audio, ortinit, separate, server};
 use eframe::egui;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -39,6 +40,7 @@ pub struct App {
     server: Option<server::ServerHandle>,
     log: Vec<String>,
     ort_status: Option<String>,
+    ifaces: Vec<server::NetIf>,
 }
 
 fn audio_filter(d: rfd::FileDialog) -> rfd::FileDialog {
@@ -47,13 +49,14 @@ fn audio_filter(d: rfd::FileDialog) -> rfd::FileDialog {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, autostart: bool) -> App {
+        cc.egui_ctx.set_fonts(crate::fonts::definitions());
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
         let (tx, rx) = channel();
         let mut app = App {
             ctx: cc.egui_ctx.clone(), cfg: Config::load(), tab: Tab::Library,
             projects: project::list_projects(), sel: None, player: None, gains: vec![],
             tx, rx, status: String::new(), busy: None, download: None,
-            server: None, log: vec![], ort_status: None,
+            server: None, log: vec![], ort_status: None, ifaces: server::list_interfaces(),
         };
         if autostart || app.cfg.autostart_server { app.start_server(); }
         app
@@ -161,7 +164,11 @@ impl App {
         };
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         let log: server::Logger = Arc::new(move |m| { let _ = tx.send(Msg::Log(m)); ctx.request_repaint(); });
-        let cfg = server::ServerCfg { port: self.cfg.port, token: self.cfg.token.clone(), model, threads: self.cfg.threads };
+        let bind = self.selected_bind();
+        if !self.cfg.bind_ip.is_empty() && bind.is_none() {
+            self.log.push("Card mạng đã chọn không còn, chuyển sang tự động".into());
+        }
+        let cfg = server::ServerCfg { port: self.cfg.port, token: self.cfg.token.clone(), model, threads: self.cfg.threads, bind };
         match server::start(cfg, log) {
             Ok(h) => self.server = Some(h),
             Err(e) => self.say(format!("Không bật được server: {e:#}")),
@@ -287,15 +294,40 @@ impl App {
         });
     }
 
+    /// IP của card mạng đã chọn, nếu nó vẫn còn trên máy.
+    fn selected_bind(&self) -> Option<Ipv4Addr> {
+        let ip: Ipv4Addr = self.cfg.bind_ip.parse().ok()?;
+        self.ifaces.iter().any(|i| i.ip == ip).then_some(ip)
+    }
+
     fn ui_server(&mut self, ui: &mut egui::Ui) {
         ui.heading("Chế độ server (cho điện thoại)");
         ui.label("PC nhận file nhạc từ điện thoại qua mạng nội bộ, tách stem rồi trả về file .stemproj. Chỉ chấp nhận kết nối từ mạng LAN và phải có mã ghép đôi.");
         ui.add_space(8.0);
         let running = self.server.is_some();
+        let ifaces = self.ifaces.clone();
+        let mut new_bind: Option<String> = None;
+        let mut refresh = false;
         ui.add_enabled_ui(!running, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Cổng:");
                 if ui.add(egui::DragValue::new(&mut self.cfg.port).range(1024..=65535)).changed() { self.cfg.save(); }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Card mạng:");
+                let current = ifaces.iter().find(|i| i.ip.to_string() == self.cfg.bind_ip)
+                    .map(|i| i.label()).unwrap_or_else(|| "Tự động (mọi card mạng)".to_string());
+                egui::ComboBox::from_id_salt("iface").selected_text(current).width(360.0).show_ui(ui, |ui| {
+                    if ui.selectable_label(self.cfg.bind_ip.is_empty(), "Tự động (mọi card mạng)").clicked() {
+                        new_bind = Some(String::new());
+                    }
+                    for i in &ifaces {
+                        if ui.selectable_label(self.cfg.bind_ip == i.ip.to_string(), i.label()).clicked() {
+                            new_bind = Some(i.ip.to_string());
+                        }
+                    }
+                });
+                if ui.button("Làm mới").clicked() { refresh = true; }
             });
             ui.horizontal(|ui| {
                 ui.label("Mã ghép đôi:");
@@ -303,17 +335,27 @@ impl App {
                 if ui.button("Tạo mã mới").clicked() { self.cfg.token = config::new_token(); self.cfg.save(); }
             });
         });
+        if let Some(b) = new_bind { self.cfg.bind_ip = b; self.cfg.save(); }
+        if refresh { self.ifaces = server::list_interfaces(); }
         if ui.checkbox(&mut self.cfg.autostart_server, "Tự bật server khi mở chương trình").changed() { self.cfg.save(); }
         ui.add_space(6.0);
         if running {
-            if ui.button("⏹ Dừng server").clicked() { self.stop_server(); }
-            let ip = server::local_ip().map(|i| i.to_string()).unwrap_or_else(|| "<IP của PC>".into());
+            if ui.button("Dừng server").clicked() { self.stop_server(); }
             ui.add_space(6.0);
             ui.label("Nhập vào app trên điện thoại (Cài đặt → Máy chủ PC):");
-            ui.monospace(format!("Địa chỉ: {ip}:{}", self.cfg.port));
+            let port = self.cfg.port;
+            if let Some(ip) = self.selected_bind() {
+                ui.monospace(format!("Địa chỉ: {ip}:{port}"));
+            } else {
+                ui.label("Địa chỉ (chọn cái cùng mạng Wi-Fi với điện thoại, thường là 192.168.x.x):");
+                for i in &self.ifaces { ui.monospace(format!("  {}:{port}   ({})", i.ip, i.name)); }
+                if self.ifaces.len() > 1 {
+                    ui.label("Có nhiều card mạng (VPN, máy ảo…). Nếu điện thoại không kết nối được, hãy dừng server và chọn đúng card Wi-Fi/LAN ở trên.");
+                }
+            }
             ui.monospace(format!("Mã:      {}", self.cfg.token));
             ui.label("Lần đầu chạy, Windows có thể hỏi quyền tường lửa — chọn \"Mạng riêng\" (Private).");
-        } else if ui.button("▶ Bật server").clicked() { self.start_server(); }
+        } else if ui.button("Bật server").clicked() { self.start_server(); }
         ui.add_space(8.0);
         ui.separator();
         ui.label("Nhật ký:");
@@ -329,7 +371,7 @@ impl App {
             let installed = config::models_dir().join(format!("{}.onnx", m.id)).exists();
             ui.horizontal(|ui| {
                 if ui.radio_value(&mut self.cfg.model_id, m.id.to_string(), m.name).changed() { self.cfg.model_path.clear(); changed = true; }
-                ui.label(if installed { "✓ đã cài" } else { "chưa cài" });
+                if installed { ui.colored_label(egui::Color32::LIGHT_GREEN, "đã cài"); } else { ui.label("chưa cài"); }
                 match &self.download {
                     Some((id, p)) if id == m.id => { ui.add(egui::ProgressBar::new(*p).desired_width(120.0).show_percentage()); }
                     _ => if !installed && self.download.is_none() && ui.button("Tải về").clicked() { self.start_download(i); },
@@ -345,7 +387,7 @@ impl App {
             }
             if !self.cfg.model_path.is_empty() {
                 ui.label(&self.cfg.model_path);
-                if ui.button("✕").clicked() { self.cfg.model_path.clear(); changed = true; }
+                if ui.button("Bỏ chọn").clicked() { self.cfg.model_path.clear(); changed = true; }
             }
         });
         ui.horizontal(|ui| {
@@ -357,13 +399,14 @@ impl App {
         ui.separator();
         ui.heading("ONNX Runtime");
         if ui.button("Kiểm tra").clicked() {
-            self.ort_status = Some(match ortinit::ensure() { Ok(_) => "✓ Đã nạp được ONNX Runtime".into(), Err(e) => format!("✗ {e}") });
+            self.ort_status = Some(match ortinit::ensure() { Ok(_) => "OK: đã nạp được ONNX Runtime".into(), Err(e) => format!("Lỗi: {e}") });
         }
         if let Some(s) = &self.ort_status { ui.label(s); }
         ui.add_space(8.0);
         ui.separator();
         ui.heading("Giới thiệu");
         ui.label(format!("STEMStudio Desktop {} — phần mềm tự do theo GNU GPL v3.0.", env!("CARGO_PKG_VERSION")));
+        ui.label("Font: Be Vietnam Pro (SIL Open Font License 1.1).");
         ui.label("Model: HT-Demucs (Meta AI, MIT) · bản ONNX của StemSplit (MIT) · ONNX Runtime (Microsoft, MIT).");
         ui.hyperlink_to("Mã nguồn & bản phát hành", "https://github.com/LvBaos/STEMplayer");
         ui.label(format!("Dữ liệu: {}", config::data_dir().display()));
@@ -380,7 +423,7 @@ impl eframe::App for App {
         }
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Library, "🎛 Thư viện");
+                ui.selectable_value(&mut self.tab, Tab::Library, "🎵 Thư viện");
                 ui.selectable_value(&mut self.tab, Tab::Server, if self.server.is_some() { "📡 Server (đang chạy)" } else { "📡 Server" });
                 ui.selectable_value(&mut self.tab, Tab::Settings, "⚙ Cài đặt");
             });
